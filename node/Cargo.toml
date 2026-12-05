@@ -25,6 +25,7 @@ parachain-template-runtime.workspace = true
 polkadot-sdk = { workspace = true, features = ["node", "polkadot-primitives"] }
 prometheus-endpoint.default-features = true
 prometheus-endpoint.workspace = true
+polkadot-cli = { version = "31.0.0", default-features = false, features = ["rococo-native"] }
 serde = { features = ["derive"], workspace = true, default-features = true }
 
 [build-dependencies]

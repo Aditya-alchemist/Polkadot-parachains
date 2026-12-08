@@ -1,270 +1,354 @@
-<div align="center">
+# Polkadot SDK Parachain: From Zero to a Running Local Network
 
-# Polkadot SDK's Parachain Template
+A hands-on learning project built on the official [Polkadot SDK Parachain Template](https://github.com/paritytech/polkadot-sdk-parachain-template). It customizes a FRAME pallet, registers it in a runtime, compiles the node, and launches a local Relay Chain plus parachain with [Zombienet](https://github.com/paritytech/zombienet).
 
-<img height="70px" alt="Polkadot SDK Logo" src="https://github.com/paritytech/polkadot-sdk/raw/master/docs/images/Polkadot_Logo_Horizontal_Pink_White.png#gh-dark-mode-only"/>
-<img height="70px" alt="Polkadot SDK Logo" src="https://github.com/paritytech/polkadot-sdk/raw/master/docs/images/Polkadot_Logo_Horizontal_Pink_Black.png#gh-light-mode-only"/>
+This is the foundation for **OmniLend**, a planned application-specific lending parachain.
 
-> This is a template for creating a [parachain](https://wiki.polkadot.network/docs/learn-parachains) based on Polkadot SDK.
->
-> This template is automatically updated after releases in the main [Polkadot SDK monorepo](https://github.com/paritytech/polkadot-sdk).
+> **Scope:** Everything here runs on a local development network. Nothing is deployed to Polkadot or any public network, and this code has not been audited.
 
-</div>
+## What this project demonstrates
 
-## Table of Contents
+- Setting up a Polkadot SDK environment on Windows using WSL2 and Ubuntu
+- Modifying a FRAME pallet with custom validation (`ZeroNotAllowed`)
+- Unit testing a pallet with a mock runtime
+- Registering a pallet in the runtime and implementing its `Config`
+- Compiling the runtime (Wasm) and the node (native)
+- Fixing the `rococo-native` feature error
+- Launching a local network of two validators and one collator with Zombienet
+- Verifying block production, backing and inclusion from logs
+- Submitting successful and failing extrinsics and checking storage
 
-- [Intro](#intro)
+## Architecture
 
-- [Template Structure](#template-structure)
+| Concept | Role |
+| --- | --- |
+| **Pallet** | A reusable module that adds functionality to a runtime |
+| **Runtime** | The chain's state-transition logic, composed from pallets and compiled to Wasm |
+| **Node** | The native process that runs networking, RPC, block import and the runtime |
+| **Collator** | A parachain node that builds block candidates |
+| **Relay Chain validator** | Validates and backs parachain candidates, providing shared security |
+| **Parachain** | An independent chain with its own runtime, state and blocks |
 
-- [Getting Started](#getting-started)
-
-- [Starting a Development Chain](#starting-a-development-chain)
-
-  - [Omni Node](#omni-node-prerequisites)
-  - [Zombienet setup with Omni Node](#zombienet-setup-with-omni-node)
-  - [Parachain Template Node](#parachain-template-node)
-  - [Connect with the Polkadot-JS Apps Front-End](#connect-with-the-polkadot-js-apps-front-end)
-  - [Takeaways](#takeaways)
-
-- [Runtime development](#runtime-development)
-- [Contributing](#contributing)
-- [Getting Help](#getting-help)
-
-## Intro
-
-- ⏫ This template provides a starting point to build a [parachain](https://wiki.polkadot.network/docs/learn-parachains).
-
-- ☁️ It is based on the
-  [Cumulus](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/polkadot_sdk/cumulus/index.html) framework.
-
-- 🔧 Its runtime is configured with a single custom pallet as a starting point, and a handful of ready-made pallets
-  such as a [Balances pallet](https://paritytech.github.io/polkadot-sdk/master/pallet_balances/index.html).
-
-- 👉 Learn more about parachains [here](https://wiki.polkadot.network/docs/learn-parachains)
-
-## Template Structure
-
-A Polkadot SDK based project such as this one consists of:
-
-- 🧮 the [Runtime](./runtime/README.md) - the core logic of the parachain.
-- 🎨 the [Pallets](./pallets/README.md) - from which the runtime is constructed.
-- 💿 a [Node](./node/README.md) - the binary application, not part of the project default-members list and not compiled unless
-  building the project with `--workspace` flag, which builds all workspace members, and is an alternative to
-  [Omni Node](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/reference_docs/omni_node/index.html).
-
-## Getting Started
-
-- 🦀 The template is using the Rust language.
-
-- 👉 Check the
-  [Rust installation instructions](https://www.rust-lang.org/tools/install) for your system.
-
-- 🛠️ Depending on your operating system and Rust version, there might be additional
-  packages required to compile this template - please take note of the Rust compiler output.
-
-Fetch parachain template code:
-
-```sh
-git clone https://github.com/paritytech/polkadot-sdk-parachain-template.git parachain-template
-
-cd parachain-template
+```
+User submits extrinsic
+        |
+        v
+Collator (Charlie) receives it
+        |
+        v
+Runtime executes it
+        |
+        v
+Parachain block candidate is built
+        |
+        v
+Relay Chain validators back and include it
 ```
 
-## Starting a Development Chain
+## Repository layout
 
-The parachain template relies on a hardcoded parachain id which is defined in the runtime code
-and referenced throughout the contents of this file as `{{PARACHAIN_ID}}`. Please replace
-any command or file referencing this placeholder with the value of the `PARACHAIN_ID` constant:
-
-```rust,ignore
-pub const PARACHAIN_ID: u32 = 1000;
+```
+.
+├── node/                  # Node executable and services
+├── runtime/               # Runtime composition and configuration
+├── pallets/
+│   └── template/
+│       └── src/
+│           ├── lib.rs     # Pallet logic
+│           ├── mock.rs    # Mock runtime for tests
+│           ├── tests.rs   # Unit tests
+│           └── weights.rs
+├── zombienet.toml         # Local network topology
+└── Cargo.toml             # Workspace definition
 ```
 
-### Omni Node Prerequisites
+## Prerequisites
 
-[Omni Node](https://paritytech.github.io/polkadot-sdk/master/polkadot_sdk_docs/reference_docs/omni_node/index.html) can
-be used to run the parachain template's runtime. `polkadot-omni-node` binary crate usage is described at a high-level
-[on crates.io](https://crates.io/crates/polkadot-omni-node).
-
-#### Install `polkadot-omni-node`
-
-```sh
-cargo install polkadot-omni-node
-```
-
-> For more advanced options, please see the installation section at [`crates.io/omni-node`](https://crates.io/crates/polkadot-omni-node).
-
-#### Build `parachain-template-runtime`
-
-```sh
-cargo build --profile production
-```
-
-#### Install `staging-chain-spec-builder`
-
-```sh
-cargo install staging-chain-spec-builder
-```
-
-> For more advanced options, please see the installation section at [`crates.io/staging-chain-spec-builder`](https://crates.io/crates/staging-chain-spec-builder).
-
-#### Use `chain-spec-builder` to generate the `chain_spec.json` file
-
-```sh
-chain-spec-builder create --relay-chain "rococo-local" --runtime \
-    target/release/wbuild/parachain-template-runtime/parachain_template_runtime.wasm named-preset development
-```
-
-**Note**: the `relay-chain` flag is required by Omni Node. The `relay-chain` value is set in accordance
-with the relay chain ID where this instantiation of parachain-template will connect to.
-
-#### Run Omni Node
-
-Start Omni Node with the generated chain spec. We'll start it in development mode (without a relay chain config), producing
-and finalizing blocks based on manual seal, configured below to seal a block with each second.
+- Windows 11 with WSL2 and Ubuntu (or any Linux environment)
+- Rust (stable) with the Wasm target
+- Linux build dependencies
+- Roughly 20 GB of free disk space and plenty of patience: the node build took about **250 minutes** on my machine
 
 ```bash
-polkadot-omni-node --chain <path/to/chain_spec.json> --dev --dev-block-time 1000
+sudo apt update
+sudo apt install -y build-essential git clang curl libssl-dev llvm libudev-dev make protobuf-compiler pkg-config
+
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+rustup default stable
+rustup target add wasm32-unknown-unknown
+rustup component add rust-src
 ```
 
-However, such a setup is not close to what would run in production, and for that we need to setup a local
-relay chain network that will help with the block finalization. In this guide we'll setup a local relay chain
-as well. We'll not do it manually, by starting one node at a time, but we'll use [zombienet](https://paritytech.github.io/zombienet/intro.html).
+## Getting started
 
-Follow through the next section for more details on how to do it.
-
-### Zombienet setup with Omni Node
-
-Assuming we continue from the last step of the previous section, we have a chain spec and we need to setup a relay chain.
-We can install `zombienet` as described [here](https://paritytech.github.io/zombienet/install.html#installation), and
-`zombienet-omni-node.toml` contains the network specification we want to start.
-
-#### Relay chain prerequisites
-
-Download the `polkadot` (and the accompanying `polkadot-prepare-worker` and `polkadot-execute-worker`) binaries from
-[Polkadot SDK releases](https://github.com/paritytech/polkadot-sdk/releases). Then expose them on `PATH` like so:
-
-```sh
-export PATH="$PATH:<path/to/binaries>"
+```bash
+git clone https://github.com/paritytech/polkadot-sdk-parachain-template.git myrepo
+cd myrepo
 ```
 
-#### Update `zombienet-omni-node.toml` with a valid chain spec path
+Then apply the changes described below.
 
-To simplify the process of using the parachain-template with zombienet and Omni Node, we've added a pre-configured
-development chain spec (dev_chain_spec.json) to the parachain template. The zombienet-omni-node.toml file of this
-template points to it, but you can update it to an updated chain spec generated on your machine. To generate a
-chain spec refer to [staging-chain-spec-builder](https://crates.io/crates/staging-chain-spec-builder)
+## The pallet change
 
-Then make the changes in the network specification like so:
+In `pallets/template/src/lib.rs`, a custom error was added:
+
+```rust
+#[pallet::error]
+pub enum Error<T> {
+    NoneValue,
+    StorageOverflow,
+    ZeroNotAllowed,
+}
+```
+
+and a validation rule inside `do_something`:
+
+```rust
+ensure!(bn > 0, Error::<T>::ZeroNotAllowed);
+```
+
+| Call | Result |
+| --- | --- |
+| `do_something(0)` | Rejected with `ZeroNotAllowed` |
+| `do_something(42)` | Accepted; storage updated, `SomethingStored` emitted |
+
+A failed call is still included in a block and still pays a fee. Block inclusion does not mean successful execution.
+
+## Runtime integration
+
+A pallet only becomes part of the chain once it is registered and configured.
+
+```rust
+// runtime/src/lib.rs
+#[runtime::pallet_index(50)]
+pub type TemplatePallet = pallet_parachain_template;
+```
+
+```rust
+// runtime configuration
+impl pallet_parachain_template::Config for Runtime {
+    type RuntimeEvent = RuntimeEvent;
+    type WeightInfo =
+        pallet_parachain_template::weights::SubstrateWeight<Runtime>;
+}
+```
+
+The pallet index identifies the pallet in encoded calls and metadata. It is not an execution priority.
+
+## Testing the pallet
+
+```bash
+cargo fmt --all
+CARGO_BUILD_JOBS=2 cargo check -p pallet-parachain-template
+CARGO_BUILD_JOBS=2 cargo test  -p pallet-parachain-template
+```
+
+Expected result: 5 tests pass, including `tests::zero_value_is_rejected`.
+
+```
+running 5 tests
+test mock::test_genesis_config_builds ... ok
+test mock::__construct_runtime_integrity_test::runtime_integrity_tests ... ok
+test tests::it_works_for_default_value ... ok
+test tests::zero_value_is_rejected ... ok
+test tests::correct_error_for_none_value ... ok
+
+test result: ok. 5 passed; 0 failed
+```
+
+`CARGO_BUILD_JOBS=2` limits parallel compilation so memory-constrained machines do not run out of RAM.
+
+## Building
+
+The root `Cargo.toml` lists the node as a workspace member but not a default member:
 
 ```toml
-# ...
+[workspace]
+default-members = ["pallets/template", "runtime"]
+members = ["node", "pallets/template", "runtime"]
+resolver = "2"
+```
+
+So build in two steps:
+
+```bash
+# Pallet and runtime (runtime compiles to Wasm)
+CARGO_BUILD_JOBS=2 cargo build --release
+
+# Node (native executable)
+CARGO_BUILD_JOBS=2 cargo build --release -p parachain-template-node
+```
+
+Output: `target/release/parachain-template-node`
+
+### Fixing the `rococo-native` error
+
+Running the node initially failed with:
+
+```
+'rococo-local' only supported with 'rococo-native' feature enabled.
+```
+
+The template targets a local Rococo Relay Chain, but the node build lacked native support for it. The fix, in `node/Cargo.toml`:
+
+```toml
+polkadot-cli = { version = "31.0.0", default-features = false, features = ["rococo-native"] }
+```
+
+Rebuild the node afterwards.
+
+> **Version note:** Rococo has since been retired as a public testnet, and the template and its dependency versions change over time. Check the current template for the relay chain name and feature flags before copying these values.
+
+## Running the local network
+
+### 1. Network topology (`zombienet.toml`)
+
+```toml
+[relaychain]
+default_command = "polkadot"
+chain = "rococo-local"
+
+[[relaychain.nodes]]
+name = "alice"
+validator = true
+
+[[relaychain.nodes]]
+name = "bob"
+validator = true
+
 [[parachains]]
-id = "<PARACHAIN_ID>"
-chain_spec_path = "<TO BE UPDATED WITH A VALID PATH>"
-# ...
+id = 1000
+
+[parachains.collator]
+name = "charlie"
+ws_port = 9988
+command = "parachain-template-node"
 ```
 
-#### Start the network
+| Node | Role |
+| --- | --- |
+| Alice | Relay Chain validator |
+| Bob | Relay Chain validator |
+| Charlie | Parachain collator (runs `parachain-template-node`) |
 
-```sh
-zombienet --provider native spawn zombienet-omni-node.toml
+### 2. Binaries
+
+Place these in `./bin/`:
+
+```
+bin/
+├── zombienet                  # v1.3.140
+├── polkadot                   # v1.21.2
+├── polkadot-prepare-worker    # v1.21.2
+└── polkadot-execute-worker    # v1.21.2
 ```
 
-### Parachain Template Node
+All three Polkadot binaries must be the same version and commit. Verify with:
 
-As mentioned in the `Template Structure` section, the `node` crate is optionally compiled and it is an alternative
-to `Omni Node`. Similarly, it requires setting up a relay chain, and we'll use `zombienet` once more.
-
-#### Install the `parachain-template-node`
-
-```sh
-cargo install --path node --locked
+```bash
+./bin/polkadot --version
 ```
 
-#### Setup and start the network
+### 3. Launch
 
-For setup, please consider the instructions for `zombienet` installation [here](https://paritytech.github.io/zombienet/install.html#installation)
-and [relay chain prerequisites](#relay-chain-prerequisites).
+```bash
+export PATH="$PWD/bin:$PWD/target/release:$PATH"
 
-We're left just with starting the network:
-
-```sh
-zombienet --provider native spawn zombienet.toml
+./bin/zombienet spawn \
+  --provider native \
+  -d ./zombienet-data \
+  zombienet.toml
 ```
 
-### Connect with the Polkadot-JS Apps Front-End
+| Argument | Meaning |
+| --- | --- |
+| `spawn` | Start the network |
+| `--provider native` | Run node processes directly on the machine |
+| `-d` | Directory for network data |
+| `zombienet.toml` | Network configuration |
 
-- 🌐 You can interact with your local node using the
-  hosted version of the Polkadot/Substrate Portal:
-  [relay chain](https://polkadot.js.org/apps/#/explorer?rpc=ws://localhost:9944)
-  and [parachain](https://polkadot.js.org/apps/#/explorer?rpc=ws://localhost:9988).
+## Verifying the network
 
-- 🪐 A hosted version is also
-  available on [IPFS](https://dotapps.io/).
+Do not rely on Zombienet's success message alone. Look for these log lines.
 
-- 🧑‍🔧 You can also find the source code and instructions for hosting your own instance in the
-  [`polkadot-js/apps`](https://github.com/polkadot-js/apps) repository.
+Collator (Charlie):
 
-### Takeaways
-
-Development parachains:
-
-- 🔗 Connect to relay chains, and we showcased how to connect to a local one.
-- 🧹 Do not persist the state.
-- 💰 Are preconfigured with a genesis state that includes several prefunded development accounts.
-- 🧑‍⚖️ Development accounts are used as validators, collators, and `sudo` accounts.
-
-## Runtime development
-
-We recommend using [`chopsticks`](https://github.com/AcalaNetwork/chopsticks) when the focus is more on the runtime
-development and `OmniNode` is enough as is.
-
-### Install chopsticks
-
-To use `chopsticks`, please install the latest version according to the installation [guide](https://github.com/AcalaNetwork/chopsticks?tab=readme-ov-file#install).
-
-### Build a raw chain spec
-
-Build the `parachain-template-runtime` as mentioned before in this guide and use `chain-spec-builder`
-again but this time by passing `--raw-storage` flag:
-
-```sh
-chain-spec-builder create --raw-storage --relay-chain "rococo-local" --runtime \
-    target/release/wbuild/parachain-template-runtime/parachain_template_runtime.wasm named-preset development
+```
+[Parachain] Is collating: yes
+[Parachain] Prepared block for proposing at 1
+[Parachain] Pre-sealed block
+[Parachain] Imported #1
 ```
 
-### Start `chopsticks` with the chain spec
+Relay Chain:
 
-```sh
-npx @acala-network/chopsticks@latest --chain-spec <path/to/chain_spec.json>
+```
+Update at relay chain block #15 - backed #2, included #1
 ```
 
-### Alternatives
+- **Backed:** the parachain candidate received the required validator backing.
+- **Included:** the candidate was included through the Relay Chain's parachain inclusion process.
 
-`OmniNode` can be still used for runtime development if using the `--dev` flag, while `parachain-template-node` doesn't
-support it at this moment. It can still be used to test a runtime in a full setup where it is started alongside a
-relay chain network (see [Parachain Template node](#parachain-template-node) setup).
+You can also query the collator's RPC endpoint and confirm the block height keeps increasing.
 
-## Contributing
+## Interacting with the chain
 
-- 🔄 This template is automatically updated after releases in the main [Polkadot SDK monorepo](https://github.com/paritytech/polkadot-sdk).
+1. Open [Polkadot.js Apps](https://polkadot.js.org/apps/) and connect to the collator's WebSocket RPC endpoint, for example `ws://127.0.0.1:36131`.
+   The port is assigned at launch, so use the one shown in your own logs.
+2. Confirm the connection: `system_chain` should return `Local Testnet`.
+3. Go to **Developer → Extrinsics**, select `templatePallet.doSomething` and submit:
 
-- ➡️ Any pull requests should be directed to this [source](https://github.com/paritytech/polkadot-sdk/tree/master/templates/parachain).
+| Input | Expected events |
+| --- | --- |
+| `0` | `system.ExtrinsicFailed`, `templatePallet.ZeroNotAllowed`, `balances.Withdraw`, `transactionPayment.TransactionFeePaid` |
+| `42` | `system.ExtrinsicSuccess`, `templatePallet.SomethingStored` |
 
-- 😇 Please refer to the monorepo's
-  [contribution guidelines](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CONTRIBUTING.md) and
-  [Code of Conduct](https://github.com/paritytech/polkadot-sdk/blob/master/docs/contributor/CODE_OF_CONDUCT.md).
+4. Go to **Developer → Chain State**, select `templatePallet.something()` and confirm it now returns `{ blockNumber: 42 }`.
 
-## Getting Help
+Polkadot.js Apps finds `templatePallet` automatically because the runtime metadata (`state_getMetadata`) describes every pallet, call, storage item and event.
 
-- 🧑‍🏫 To learn about Polkadot in general, [docs.Polkadot.com](https://docs.polkadot.com/) website is a good starting point.
+## Troubleshooting
 
-- 🧑‍🔧 For technical introduction, [here](https://github.com/paritytech/polkadot-sdk#-documentation) are
-  the Polkadot SDK documentation resources.
+| Problem | Likely cause and fix |
+| --- | --- |
+| `'rococo-local' only supported with 'rococo-native'` | Enable the `rococo-native` feature on `polkadot-cli` in `node/Cargo.toml`, then rebuild |
+| `cargo build --release` finishes but there is no node binary | The node is not a default workspace member. Build it with `-p parachain-template-node` |
+| Build runs out of memory | Lower `CARGO_BUILD_JOBS` (for example to `1` or `2`) |
+| Zombienet cannot find `polkadot` or the collator | Re-run the `export PATH=...` line in the same shell |
+| Relay Chain nodes fail to start or behave oddly | Check that `polkadot`, `polkadot-prepare-worker` and `polkadot-execute-worker` are the same version |
+| Cannot connect from Polkadot.js Apps | Check the collator's actual WebSocket port in the Zombienet logs |
 
-- 👥 Additionally, there are [GitHub issues](https://github.com/paritytech/polkadot-sdk/issues) and
-  [Substrate StackExchange](https://substrate.stackexchange.com/).
-- 👥You can also reach out on the [Official Polkadot discord server](https://polkadot-discord.w3f.tools/)
-- 🧑Reach out on [Telegram](https://t.me/substratedevs) for more questions and discussions
+## Results
+
+- [x] Environment set up on WSL2 and Ubuntu
+- [x] Template pallet modified with zero-value validation
+- [x] Five pallet tests passing
+- [x] Pallet registered in the runtime with `Config` implemented
+- [x] Runtime and node compiled
+- [x] `rococo-native` feature enabled
+- [x] Local network launched (Alice, Bob, Charlie, parachain ID 1000)
+- [x] Block production, backing and inclusion verified
+- [x] Successful and failing extrinsics submitted
+- [x] Persistent storage change verified
+
+<img width="959" height="500" alt="Screenshot 2026-12-06 110139" src="https://github.com/user-attachments/assets/37170958-2831-4af4-b7f2-9a52979ea468" />
+
+
+## Roadmap: OmniLend
+
+- [ ] Custom lending and borrowing pallets
+- [ ] Collateral management and liquidation
+- [ ] Cross-chain communication with XCM
+- [ ] Zero-knowledge verification within the runtime
+- [ ] Transaction lifecycle deep dive (extrinsic to storage to Relay Chain inclusion)
+
+## Further reading
+
+- [Polkadot SDK documentation](https://docs.polkadot.com/)
+- [Polkadot SDK Parachain Template](https://github.com/paritytech/polkadot-sdk-parachain-template)
+- [Zombienet](https://github.com/paritytech/zombienet)
+- [Polkadot.js Apps](https://polkadot.js.org/apps/)
+
+## License
+
+Add your license here. The upstream template has its own license, so check it before reusing its code.
